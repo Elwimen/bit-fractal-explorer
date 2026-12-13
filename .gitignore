@@ -1,0 +1,5 @@
+.pio/
+.vscode/
+*.bak*
+docs/firmware/
+__pycache__/

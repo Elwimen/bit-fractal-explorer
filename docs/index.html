@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bit Fractal Explorer – web flasher</title>
+<style>
+  :root { color-scheme: dark; --bg: #0d1117; --fg: #e6edf3; --dim: #8b949e; --accent: #58a6ff; --ok: #3fb950; --warn: #d29922; --err: #f85149; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.5 system-ui, sans-serif; background: var(--bg); color: var(--fg); }
+  main { max-width: 760px; margin: 0 auto; padding: 32px 20px 60px; }
+  h1 { margin: 0 0 4px; font-size: 26px; }
+  .sub { color: var(--dim); margin: 0 0 24px; }
+  .card { border: 1px solid #30363d; border-radius: 8px; padding: 18px 20px; margin: 16px 0; background: #161b22; }
+  button { font: inherit; font-weight: 600; padding: 10px 22px; border-radius: 6px; border: 0; background: var(--accent); color: #0d1117; cursor: pointer; }
+  button:disabled { opacity: .45; cursor: default; }
+  progress { width: 100%; height: 14px; margin-top: 14px; accent-color: var(--accent); }
+  #log { white-space: pre-wrap; font: 12.5px/1.45 ui-monospace, monospace; background: #010409; border: 1px solid #30363d; border-radius: 6px; padding: 10px 12px; height: 240px; overflow: auto; margin-top: 14px; color: #c9d1d9; }
+  .warn { border-color: #6e5400; background: #1f1a0b; }
+  .err { color: var(--err); } .ok { color: var(--ok); }
+  ul { margin: 6px 0; padding-left: 20px; }
+  code { background: #262c36; padding: 1px 5px; border-radius: 4px; }
+  a { color: var(--accent); }
+  #status { margin-left: 12px; color: var(--dim); }
+  .modes { columns: 2; color: var(--dim); font-size: 14px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Bit Fractal Explorer</h1>
+  <p class="sub">27 fractals and strange attractors for the CircuitMess Bit (ESP32-S3), flashed straight from your browser.</p>
+
+  <div class="card">
+    <button id="flash">Connect &amp; flash</button><span id="status"></span>
+    <progress id="progress" value="0" max="100" hidden></progress>
+    <div id="log"></div>
+  </div>
+
+  <div class="card warn">
+    <strong>Before you flash</strong>
+    <ul>
+      <li>This <strong>replaces the Bit's stock CircuitMess firmware</strong> (games, settings and unlocks). Keep a backup or use CircuitMess's own tools to restore it later.</li>
+      <li>Needs a desktop browser with Web Serial: <strong>Chrome, Edge or Opera</strong> (not Firefox or Safari). On Linux your user needs access to <code>/dev/ttyACM*</code> (e.g. the <code>dialout</code>/<code>uucp</code> group).</li>
+      <li>Use a USB <strong>data</strong> cable. In the port picker choose the Espressif <em>USB JTAG/serial debug unit</em>.</li>
+      <li>If no port appears, unplug and re-plug the Bit and try again.</li>
+      <li>Made for Bit hardware revision 3 (ESP32-S3). Other revisions use different pins.</li>
+    </ul>
+  </div>
+
+  <div class="card">
+    <strong>Controls</strong>
+    <ul>
+      <li><b>Menu tap</b> – next mode &nbsp; · &nbsp; <b>Menu hold</b> – settings (first row jumps to any mode; Up/Down select, Left/Right change, A reset, B close)</li>
+      <li><b>2D fractals</b>: D-pad pan, A/B zoom &nbsp; · &nbsp; <b>attractor maps</b>: D-pad changes a/b, A/B zoom</li>
+      <li><b>3D flows</b>: D-pad rotate, A/B zoom &nbsp; · &nbsp; <b>ray-marched 3D</b>: D-pad orbit, A/B distance</li>
+    </ul>
+    <div class="modes">Mandelbrot · Julia · Julia morph · Burning Ship · Tricorn · Multibrot · Newton z³−1 · Lyapunov ·
+      Buddhabrot · Clifford · De Jong · Hénon · Ikeda · Tinkerbell · Gumowski–Mira · Barnsley fern · Sierpinski ·
+      Lorenz · Aizawa · Thomas · Rössler · Halvorsen · Chen · Mandelbulb · Menger sponge · Mandelbox · Quaternion Julia</div>
+  </div>
+
+  <p class="sub">Source: <a href="https://github.com/Elwimen/bit-fractal-explorer">github.com/Elwimen/bit-fractal-explorer</a> ·
+    flashing via <a href="https://github.com/espressif/esptool-js">esptool-js</a> (Apache-2.0) in ROM mode, because the
+    esptool flasher stub does not work over the Bit's USB connection. Not affiliated with CircuitMess.
+    <span id="fwinfo"></span></p>
+</main>
+
+<script type="module">
+import { ESPLoader, Transport } from "./esptool-js/bundle.js";
+import { md5Hex } from "./md5.js";
+
+const FIRMWARE = "firmware/bit-fractal-explorer.bin";
+const $ = (id) => document.getElementById(id);
+const logEl = $("log"), btn = $("flash"), prog = $("progress"), status = $("status");
+
+function log(text, cls) {
+  const line = document.createElement("div");
+  if (cls) line.className = cls;
+  line.textContent = text;
+  logEl.appendChild(line);
+  logEl.scrollTop = logEl.scrollHeight;
+}
+
+const terminal = {
+  clean() {},
+  writeLine(d) { log(d); },
+  write(d) { log(d); },
+};
+
+fetch("firmware/version.json").then((r) => r.ok ? r.json() : null).then((v) => {
+  if (v) $("fwinfo").textContent = ` · firmware ${v.commit} (${v.date}), ${(v.size / 1024).toFixed(0)} KB`;
+}).catch(() => {});
+
+if (!("serial" in navigator)) {
+  btn.disabled = true;
+  log("This browser has no Web Serial support. Use desktop Chrome, Edge or Opera.", "err");
+}
+
+btn.addEventListener("click", async () => {
+  let transport = null;
+  btn.disabled = true;
+  logEl.textContent = "";
+  try {
+    status.textContent = "downloading firmware…";
+    const resp = await fetch(FIRMWARE, { cache: "no-store" });
+    if (!resp.ok) throw new Error(`firmware download failed (${resp.status})`);
+    const data = new Uint8Array(await resp.arrayBuffer());
+    log(`Firmware image: ${data.length} bytes, MD5 ${md5Hex(data)}`);
+
+    status.textContent = "choose the Bit in the port list…";
+    const port = await navigator.serial.requestPort({ filters: [{ usbVendorId: 0x303a }] });
+    transport = new Transport(port, false);
+    const loader = new ESPLoader({ transport, baudrate: 115200, romBaudrate: 115200, terminal });
+
+    status.textContent = "connecting…";
+    await loader.detectChip("default_reset");
+    const chip = loader.chip.CHIP_NAME;
+    if (chip !== "ESP32-S3") throw new Error(`this is a ${chip}, not an ESP32-S3 (CircuitMess Bit rev 3)`);
+    log(`Chip: ${await loader.chip.getChipDescription(loader)}, MAC ${await loader.chip.readMac(loader)}`);
+    if (loader.chip.postConnect) await loader.chip.postConnect(loader);
+
+    // ROM mode: no flasher stub (it crashes over the Bit's USB-Serial/JTAG link)
+    await loader.flashSpiAttach(0);
+    log(`Flash ID: 0x${(await loader.readFlashId()).toString(16)}`);
+
+    status.textContent = "flashing…";
+    prog.hidden = false;
+    prog.value = 0;
+    await loader.writeFlash({
+      fileArray: [{ data, address: 0x0 }],
+      flashMode: "keep", flashFreq: "keep", flashSize: "keep",
+      eraseAll: false,
+      compress: true,
+      reportProgress: (_i, written, total) => { prog.value = Math.round((written / total) * 100); },
+      calculateMD5Hash: (image) => md5Hex(image),
+    });
+    prog.value = 100;
+    log("Flash verified (MD5).", "ok");
+
+    status.textContent = "restarting…";
+    await loader.after("hard_reset");
+    log("Done – the Bit restarts into the Fractal Explorer. Tap Menu to change modes.", "ok");
+    status.textContent = "done";
+  } catch (e) {
+    if (e && e.name === "NotFoundError") {
+      status.textContent = "no port selected";
+    } else {
+      log(`Error: ${e && e.message ? e.message : e}`, "err");
+      log("Tip: unplug and re-plug the Bit, close other programs using the port (serial monitors), then retry.");
+      status.textContent = "failed";
+    }
+  } finally {
+    if (transport) { try { await transport.disconnect(); } catch (_) {} }
+    btn.disabled = !("serial" in navigator);
+  }
+});
+</script>
+</body>
+</html>
