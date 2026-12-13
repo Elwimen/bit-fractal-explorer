@@ -135,10 +135,19 @@ btn.addEventListener("click", async () => {
       eraseAll: false,
       compress: true,
       reportProgress: (_i, written, total) => { prog.value = Math.round((written / total) * 100); },
-      calculateMD5Hash: (image) => md5Hex(image),
+      // no calculateMD5Hash here: in ROM mode esptool-js hex-encodes the ROM's ASCII
+      // MD5 a second time and reports a false mismatch; we verify below instead.
     });
     prog.value = 100;
-    log("Flash verified (MD5).", "ok");
+
+    status.textContent = "verifying…";
+    let flashMd5 = (await loader.flashMd5sum(0x0, data.length)).toLowerCase();
+    if (flashMd5.length === 64) {   // ROM reply: 32 ASCII hex characters, hex-encoded again
+      flashMd5 = flashMd5.match(/../g).map((h) => String.fromCharCode(parseInt(h, 16))).join("").toLowerCase();
+    }
+    const fileMd5 = md5Hex(data);
+    if (flashMd5 !== fileMd5) throw new Error(`verify failed: flash MD5 ${flashMd5}, file MD5 ${fileMd5}`);
+    log(`Flash verified (MD5 ${flashMd5}).`, "ok");
 
     status.textContent = "restarting…";
     await loader.after("hard_reset");
