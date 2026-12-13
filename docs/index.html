@@ -119,7 +119,10 @@ btn.addEventListener("click", async () => {
     log(`Chip: ${await loader.chip.getChipDescription(loader)}, MAC ${await loader.chip.readMac(loader)}`);
     if (loader.chip.postConnect) await loader.chip.postConnect(loader);
 
-    // ROM mode: no flasher stub (it crashes over the Bit's USB-Serial/JTAG link)
+    // ROM mode: no flasher stub (it crashes over the Bit's USB-Serial/JTAG link).
+    // The loader defaults to the stub's 16 KB write blocks; the ROM accepts only its own
+    // block size (0x400 on the S3) and rejects larger ones ("status 1,5").
+    loader.FLASH_WRITE_SIZE = loader.chip.FLASH_WRITE_SIZE || 0x400;
     await loader.flashSpiAttach(0);
     log(`Flash ID: 0x${(await loader.readFlashId()).toString(16)}`);
 
