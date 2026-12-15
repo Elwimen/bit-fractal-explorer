@@ -1,0 +1,21 @@
+{
+  "firmware": [
+    {
+      "id": "bit-fractal-explorer",
+      "name": "Bit Fractal Explorer",
+      "board": "CircuitMess Bit (hardware rev 3)",
+      "chip": "ESP32-S3",
+      "description": "27 fractals and strange attractors: Mandelbrot to Mandelbulb, Buddhabrot, Lorenz, Menger sponge…",
+      "project": "https://github.com/Elwimen/bit-fractal-explorer",
+      "parts": [
+        {
+          "url": "https://elwimen.github.io/bit-fractal-explorer/firmware/bit-fractal-explorer.bin",
+          "offset": 0
+        }
+      ],
+      "rom": true,
+      "after": "hard_reset",
+      "notes": "Replaces the stock CircuitMess firmware. The Bit needs ROM mode (its USB link crashes the stub). Back up first if you want to go back."
+    }
+  ]
+}
